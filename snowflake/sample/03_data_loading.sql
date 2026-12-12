@@ -1,0 +1,85 @@
+-- ============================================================
+-- 03. 데이터 적재: File Format, Stage, PUT, COPY INTO
+-- ============================================================
+
+USE WAREHOUSE STUDY_WH;
+USE SCHEMA STUDY_DB.RAW;
+
+-- 파일 포맷
+CREATE OR REPLACE FILE FORMAT FF_CSV
+  TYPE = CSV
+  FIELD_DELIMITER = ','
+  SKIP_HEADER = 1
+  FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+  NULL_IF = ('', 'NULL')
+  EMPTY_FIELD_AS_NULL = TRUE
+  ENCODING = 'UTF8';
+
+CREATE OR REPLACE FILE FORMAT FF_JSON
+  TYPE = JSON
+  STRIP_OUTER_ARRAY = TRUE;
+
+-- 내부 스테이지
+CREATE OR REPLACE STAGE STG_INTERNAL
+  FILE_FORMAT = FF_CSV
+  DIRECTORY = (ENABLE = TRUE);
+
+-- 외부 스테이지 예시 (S3) - Storage Integration 필요
+-- CREATE STORAGE INTEGRATION S3_INT
+--   TYPE = EXTERNAL_STAGE
+--   STORAGE_PROVIDER = 'S3'
+--   ENABLED = TRUE
+--   STORAGE_AWS_ROLE_ARN = 'arn:aws:iam::<account_id>:role/<role_name>'
+--   STORAGE_ALLOWED_LOCATIONS = ('s3://<bucket>/<path>/');
+-- CREATE STAGE STG_S3
+--   URL = 's3://<bucket>/<path>/'
+--   STORAGE_INTEGRATION = S3_INT
+--   FILE_FORMAT = FF_CSV;
+
+-- 로컬 파일 업로드 (SnowSQL / Snowflake CLI 에서 실행)
+-- PUT file:///home/ubuntu/data/customers.csv @STG_INTERNAL/customers/ AUTO_COMPRESS = TRUE;
+
+LIST @STG_INTERNAL;
+
+-- 적재 전 파일 내용 미리보기
+SELECT $1, $2, $3, $4, $5, METADATA$FILENAME
+FROM @STG_INTERNAL/customers/ (FILE_FORMAT => 'FF_CSV')
+LIMIT 10;
+
+-- 적재 전 검증 (실제 적재 없음)
+COPY INTO CUSTOMERS
+  FROM @STG_INTERNAL/customers/
+  FILE_FORMAT = (FORMAT_NAME = 'FF_CSV')
+  VALIDATION_MODE = RETURN_ERRORS;
+
+-- 실제 적재
+COPY INTO CUSTOMERS
+  FROM @STG_INTERNAL/customers/
+  FILE_FORMAT = (FORMAT_NAME = 'FF_CSV')
+  ON_ERROR = 'CONTINUE'
+  PURGE = FALSE;
+
+-- JSON 적재 → VARIANT 컬럼
+CREATE OR REPLACE TABLE EVENTS_RAW (
+  PAYLOAD    VARIANT,
+  FILE_NAME  VARCHAR,
+  LOADED_AT  TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()
+);
+
+-- PUT file:///home/ubuntu/data/events.json @STG_INTERNAL/events/;
+COPY INTO EVENTS_RAW (PAYLOAD, FILE_NAME)
+  FROM (SELECT $1, METADATA$FILENAME FROM @STG_INTERNAL/events/)
+  FILE_FORMAT = (FORMAT_NAME = 'FF_JSON');
+
+-- 적재 이력 확인
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+  TABLE_NAME => 'CUSTOMERS',
+  START_TIME => DATEADD('hour', -24, CURRENT_TIMESTAMP())));
+
+-- 테이블 → 스테이지 언로드
+COPY INTO @STG_INTERNAL/export/orders_
+  FROM ORDERS
+  FILE_FORMAT = (TYPE = CSV COMPRESSION = GZIP)
+  HEADER = TRUE
+  OVERWRITE = TRUE;
