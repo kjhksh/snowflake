@@ -193,7 +193,54 @@ git rebase -i HEAD~3             # 최근 3개 커밋을 편집
 > `git push --force-with-lease`로 푸시해야 하며, 일반 `--force`보다 안전합니다.
 > rebase는 **내 로컬 브랜치를 push하기 전에** 쓰는 것이 원칙입니다.
 
-## 8. 원격 저장소 (GitHub)
+## 8. 특정 커밋 가져오기 (git cherry-pick)
+
+다른 브랜치에 있는 **특정 커밋만 골라서** 현재 브랜치에 복사해 적용하는 기능입니다.
+브랜치 전체를 병합하지 않고, 필요한 커밋 하나(또는 몇 개)만 가져올 때 사용합니다.
+
+```
+# cherry-pick 전                  # cherry-pick 후 (feature의 B만 main에 가져옴)
+      A---B---C  feature                A---B---C  feature
+     /                                 /
+D---E---F  main                  D---E---F---B'  main
+```
+
+### 기본 사용법
+```bash
+git log --oneline feature/login  # 1. 가져올 커밋의 해시 확인
+git switch main                  # 2. 적용할 브랜치로 이동
+git cherry-pick <commit-hash>    # 3. 해당 커밋을 현재 브랜치에 적용
+```
+
+### 여러 가지 사용 방법
+```bash
+git cherry-pick <hash1> <hash2>  # 여러 커밋을 차례로 적용
+git cherry-pick A..B             # A 다음부터 B까지의 범위 (A는 제외)
+git cherry-pick A^..B            # A부터 B까지의 범위 (A 포함)
+git cherry-pick -n <hash>        # 커밋하지 않고 변경 사항만 Staging에 적용 (--no-commit)
+git cherry-pick -x <hash>        # 커밋 메시지에 원본 커밋 해시를 기록
+```
+
+### 충돌이 났을 때
+```bash
+# 1. 충돌 파일을 수정한 뒤
+git add <file>
+git cherry-pick --continue       # 2. 계속 진행
+
+git cherry-pick --skip           # 해당 커밋을 건너뜀
+git cherry-pick --abort          # 취소하고 시작 전 상태로 복귀
+```
+
+### 언제 사용할까?
+- 다른 브랜치에서 만든 **버그 수정 커밋 하나만** main에 급하게 반영할 때
+- 엉뚱한 브랜치에 커밋했을 때 **올바른 브랜치로 옮길 때**
+- 릴리스 브랜치에 특정 수정 사항만 **백포트(backport)** 할 때
+
+> ⚠️ cherry-pick은 내용이 같은 커밋을 **새 해시로 복제**합니다.
+> 같은 변경을 두 브랜치에 나중에 병합하면 충돌이 나거나 이력이 중복돼 보일 수 있으니,
+> 가능하면 꼭 필요한 경우에만 사용하세요. 병합 커밋을 가져올 때는 `-m 1`처럼 부모 번호를 지정해야 합니다.
+
+## 9. 원격 저장소 (GitHub)
 
 ```bash
 git remote -v                    # 원격 저장소 확인
@@ -208,7 +255,7 @@ git push -u origin feature/login # 새 브랜치를 원격에 올리기
 git fetch                        # 원격 변경 사항을 가져오기만 (병합 없음)
 ```
 
-## 9. 실전 예제 (Example Usage)
+## 10. 실전 예제 (Example Usage)
 
 ```bash
 # 1. 새 프로젝트 시작
