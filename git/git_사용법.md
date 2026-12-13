@@ -104,7 +104,41 @@ git revert <commit-hash>
 - `git reset`: 로컬 커밋을 **지우고** 이력을 바꿈 (push 전에만 안전)
 - `git revert`: 반대로 되돌리는 **새 커밋**을 만듦 (push 후 안전)
 
-## 6. 원격 저장소 (GitHub)
+## 6. 임시 저장 (git stash)
+
+작업 중인 변경 사항을 커밋하지 않고 **잠시 보관**해 두는 기능입니다.
+작업 도중 급하게 다른 브랜치로 전환하거나, `git pull` 전에 작업 디렉터리를 깨끗하게 만들 때 유용합니다.
+
+```bash
+git stash                        # 변경 사항(추적 중인 파일)을 임시 저장하고 작업 디렉터리를 깨끗하게
+git stash push -m "로그인 작업 중"  # 메시지를 붙여서 저장
+git stash -u                     # 추적되지 않는 새 파일(untracked)까지 함께 저장
+
+git stash list                   # 저장된 stash 목록 (stash@{0}이 가장 최근)
+git stash show -p stash@{0}      # stash 내용 확인 (-p: 변경 내용 상세)
+
+git stash pop                    # 가장 최근 stash를 적용하고 목록에서 삭제
+git stash apply stash@{1}        # 특정 stash를 적용 (목록에는 그대로 유지)
+
+git stash drop stash@{0}         # 특정 stash 삭제
+git stash clear                  # 모든 stash 삭제 (위험!)
+```
+
+### 사용 예시
+```bash
+# feature/login 작업 중 급하게 main의 버그를 고쳐야 할 때
+git stash push -m "로그인 작업 중"   # 1. 작업 내용 임시 저장
+git switch main                      # 2. main으로 이동해서 버그 수정
+# ... 수정 후 커밋 ...
+git switch feature/login             # 3. 원래 브랜치로 복귀
+git stash pop                        # 4. 저장해 둔 작업 복원
+```
+
+- `pop`은 적용 후 stash를 **삭제**하고, `apply`는 **남겨 둡니다**.
+- 적용할 때 현재 파일과 충돌하면 충돌을 해결해야 하며, 이 경우 `pop`해도 stash가 삭제되지 않습니다.
+- 기본값으로는 untracked 파일이 저장되지 않으니, 새 파일도 보관하려면 `-u`를 사용하세요.
+
+## 7. 원격 저장소 (GitHub)
 
 ```bash
 git remote -v                    # 원격 저장소 확인
@@ -119,7 +153,7 @@ git push -u origin feature/login # 새 브랜치를 원격에 올리기
 git fetch                        # 원격 변경 사항을 가져오기만 (병합 없음)
 ```
 
-## 7. 실전 예제 (Example Usage)
+## 8. 실전 예제 (Example Usage)
 
 ```bash
 # 1. 새 프로젝트 시작
