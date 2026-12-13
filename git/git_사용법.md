@@ -138,7 +138,62 @@ git stash pop                        # 4. 저장해 둔 작업 복원
 - 적용할 때 현재 파일과 충돌하면 충돌을 해결해야 하며, 이 경우 `pop`해도 stash가 삭제되지 않습니다.
 - 기본값으로는 untracked 파일이 저장되지 않으니, 새 파일도 보관하려면 `-u`를 사용하세요.
 
-## 7. 원격 저장소 (GitHub)
+## 7. 리베이스 (git rebase)
+
+브랜치의 **기준(base) 커밋을 옮겨서** 이력을 한 줄로 깔끔하게 만드는 기능입니다.
+`merge`가 병합 커밋을 만들어 두 이력을 합친다면, `rebase`는 내 커밋들을 대상 브랜치의 최신 커밋 **뒤에 다시 쌓습니다.**
+
+```
+# rebase 전                      # rebase 후 (feature를 main 위로)
+      A---B---C  feature               A'--B'--C'  feature
+     /                                /
+D---E---F---G  main              D---E---F---G  main
+```
+
+### 기본 사용법
+```bash
+git switch feature/login         # 내 작업 브랜치로 이동
+git rebase main                  # main의 최신 커밋 위로 내 커밋들을 옮김
+
+# 이후 main에 병합하면 fast-forward로 깔끔하게 합쳐짐
+git switch main
+git merge feature/login
+```
+
+### 충돌이 났을 때
+```bash
+# 1. 충돌 파일을 수정한 뒤
+git add <file>
+git rebase --continue            # 2. 다음 커밋으로 계속 진행
+
+git rebase --skip                # 해당 커밋을 건너뜀
+git rebase --abort               # rebase를 취소하고 시작 전 상태로 복귀
+```
+
+### 인터랙티브 리베이스 (커밋 정리)
+```bash
+git rebase -i HEAD~3             # 최근 3개 커밋을 편집
+```
+편집기에서 각 커밋 앞의 명령어를 바꿔 이력을 정리합니다.
+
+| 명령어 | 설명 |
+|--------|------|
+| `pick` | 커밋을 그대로 사용 |
+| `reword` | 커밋 메시지만 수정 |
+| `squash` | 이전 커밋에 합치고 메시지도 합침 |
+| `fixup` | 이전 커밋에 합치고 이 메시지는 버림 |
+| `drop` | 커밋 삭제 |
+
+### merge vs rebase 차이
+- `git merge`: 병합 커밋이 생기고 **원래 이력이 그대로 보존**됨 (안전)
+- `git rebase`: 커밋이 **새로 만들어져(해시가 바뀜)** 이력이 직선으로 정리됨
+
+> ⚠️ **이미 push한(다른 사람이 쓰는) 브랜치는 rebase하지 마세요.**
+> 커밋 해시가 바뀌어 협업자의 이력과 어긋납니다. 불가피하게 내 브랜치를 rebase한 뒤에는
+> `git push --force-with-lease`로 푸시해야 하며, 일반 `--force`보다 안전합니다.
+> rebase는 **내 로컬 브랜치를 push하기 전에** 쓰는 것이 원칙입니다.
+
+## 8. 원격 저장소 (GitHub)
 
 ```bash
 git remote -v                    # 원격 저장소 확인
@@ -153,7 +208,7 @@ git push -u origin feature/login # 새 브랜치를 원격에 올리기
 git fetch                        # 원격 변경 사항을 가져오기만 (병합 없음)
 ```
 
-## 8. 실전 예제 (Example Usage)
+## 9. 실전 예제 (Example Usage)
 
 ```bash
 # 1. 새 프로젝트 시작
