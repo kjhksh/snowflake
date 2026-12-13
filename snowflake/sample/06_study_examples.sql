@@ -1,0 +1,112 @@
+-- ============================================================
+-- 06. 학습용 예제: 윈도우 함수, Time Travel, VARIANT, 기타 기능
+--   선행: 02_tables_sample_data.sql
+-- ============================================================
+
+USE WAREHOUSE STUDY_WH;
+USE SCHEMA STUDY_DB.RAW;
+
+-- ---------- 1. 윈도우 함수 ----------
+SELECT CUSTOMER_ID, ORDER_ID, ORDER_TS, QUANTITY,
+       ROW_NUMBER() OVER (PARTITION BY CUSTOMER_ID ORDER BY ORDER_TS)     AS RN,
+       RANK()       OVER (ORDER BY QUANTITY DESC)                         AS RNK,
+       SUM(QUANTITY) OVER (PARTITION BY CUSTOMER_ID ORDER BY ORDER_TS)    AS CUM_QTY,
+       LAG(ORDER_TS) OVER (PARTITION BY CUSTOMER_ID ORDER BY ORDER_TS)    AS PREV_ORDER_TS,
+       DATEDIFF('day',
+                LAG(ORDER_TS) OVER (PARTITION BY CUSTOMER_ID ORDER BY ORDER_TS),
+                ORDER_TS)                                                 AS DAYS_SINCE_PREV
+FROM ORDERS
+ORDER BY CUSTOMER_ID, ORDER_TS;
+
+-- ---------- 2. Time Travel ----------
+UPDATE PRODUCTS SET PRICE = PRICE * 2 WHERE CATEGORY = '가구';
+SET QID = LAST_QUERY_ID();
+
+SELECT * FROM PRODUCTS;                                   -- 현재
+SELECT * FROM PRODUCTS AT (OFFSET => -60);                -- 60초 전
+SELECT * FROM PRODUCTS BEFORE (STATEMENT => $QID);        -- UPDATE 직전
+
+-- 과거 시점으로 복구
+CREATE OR REPLACE TABLE PRODUCTS_RESTORED CLONE PRODUCTS BEFORE (STATEMENT => $QID);
+
+-- DROP / UNDROP
+DROP TABLE PRODUCTS_RESTORED;
+UNDROP TABLE PRODUCTS_RESTORED;
+
+-- ---------- 3. Zero-Copy Clone ----------
+CREATE OR REPLACE TABLE ORDERS_DEV CLONE ORDERS;
+CREATE OR REPLACE SCHEMA STUDY_DB.RAW_DEV CLONE STUDY_DB.RAW;
+
+-- ---------- 4. 반정형 데이터 (VARIANT) ----------
+CREATE OR REPLACE TABLE EVENTS_JSON (PAYLOAD VARIANT);
+
+INSERT INTO EVENTS_JSON
+SELECT PARSE_JSON(COLUMN1) FROM VALUES
+  ('{"user":{"id":1,"name":"김철수"},"event":"click","tags":["home","banner"],"ts":"2026-06-01T10:00:00"}'),
+  ('{"user":{"id":2,"name":"이영희"},"event":"view","tags":["product"],"ts":"2026-06-01T10:05:00"}'),
+  ('{"user":{"id":1,"name":"김철수"},"event":"purchase","tags":[],"amount":30000,"ts":"2026-06-01T10:10:00"}');
+
+-- 경로 접근 + 캐스팅
+SELECT PAYLOAD:user.id::NUMBER      AS USER_ID,
+       PAYLOAD:user.name::STRING    AS USER_NAME,
+       PAYLOAD:event::STRING        AS EVENT,
+       PAYLOAD:amount::NUMBER       AS AMOUNT,
+       PAYLOAD:ts::TIMESTAMP_NTZ    AS TS
+FROM EVENTS_JSON;
+
+-- 배열 펼치기 (LATERAL FLATTEN)
+SELECT PAYLOAD:user.name::STRING AS USER_NAME,
+       F.INDEX,
+       F.VALUE::STRING           AS TAG
+FROM EVENTS_JSON,
+     LATERAL FLATTEN(INPUT => PAYLOAD:tags) F;
+
+-- JSON 생성
+SELECT OBJECT_CONSTRUCT('id', CUSTOMER_ID, 'name', NAME, 'city', CITY) AS JSON_OBJ
+FROM CUSTOMERS;
+
+SELECT CITY, ARRAY_AGG(NAME) WITHIN GROUP (ORDER BY NAME) AS NAMES
+FROM CUSTOMERS
+GROUP BY CITY;
+
+-- ---------- 5. MERGE (Upsert) ----------
+MERGE INTO CUSTOMERS T
+USING (SELECT 5 AS CUSTOMER_ID, '정우성' AS NAME, 'ws.jung@new.com' AS EMAIL, '서울' AS CITY
+       UNION ALL
+       SELECT 6, '한가인', 'gi.han@example.com', '광주') S
+ON T.CUSTOMER_ID = S.CUSTOMER_ID
+WHEN MATCHED THEN UPDATE SET T.EMAIL = S.EMAIL, T.CITY = S.CITY
+WHEN NOT MATCHED THEN INSERT (CUSTOMER_ID, NAME, EMAIL, CITY)
+                      VALUES (S.CUSTOMER_ID, S.NAME, S.EMAIL, S.CITY);
+
+-- ---------- 6. UDF / 저장 프로시저 ----------
+CREATE OR REPLACE FUNCTION MASK_EMAIL(EMAIL STRING)
+RETURNS STRING
+AS $$ REGEXP_REPLACE(EMAIL, '^(.).*(@.*)$', '\\1***\\2') $$;
+
+SELECT NAME, MASK_EMAIL(EMAIL) FROM CUSTOMERS;
+
+CREATE OR REPLACE PROCEDURE CANCEL_OLD_PENDING(P_DAYS NUMBER)
+RETURNS STRING
+LANGUAGE SQL
+AS
+$$
+DECLARE
+  CNT NUMBER;
+BEGIN
+  UPDATE ORDERS SET STATUS = 'CANCELLED'
+  WHERE STATUS = 'PENDING'
+    AND ORDER_TS < DATEADD('day', -:P_DAYS, CURRENT_TIMESTAMP());
+  CNT := SQLROWCOUNT;
+  RETURN CNT || '건 취소됨';
+END;
+$$;
+
+CALL CANCEL_OLD_PENDING(30);
+
+-- ---------- 7. 정리 (필요 시) ----------
+-- DROP TABLE IF EXISTS ORDERS_DEV;
+-- DROP TABLE IF EXISTS PRODUCTS_RESTORED;
+-- DROP SCHEMA IF EXISTS STUDY_DB.RAW_DEV;
+-- DROP DATABASE IF EXISTS STUDY_DB;
+-- DROP WAREHOUSE IF EXISTS STUDY_WH;
